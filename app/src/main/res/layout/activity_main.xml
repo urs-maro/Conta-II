@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="16dp">
+    <!-- rândul 1: pictograma + titlul -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:layout_width="44dp" android:layout_height="44dp" android:src="@mipmap/ic_launcher" />
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="12dp" android:text="@string/app_name" android:textSize="24sp"
+            android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <!-- rândul 2: butoanele -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="end|center_vertical" android:layout_marginBottom="8dp">
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnSettings"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="⚙️ Setări" android:contentDescription="Setări" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnUpdate"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Actualizare" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnAbout"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Despre" />
+    </LinearLayout>
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnScan"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Scanează bon / factură" />
+    <ImageView android:id="@+id/preview" android:layout_width="match_parent"
+        android:layout_height="220dp" android:adjustViewBounds="true" android:scaleType="fitCenter"
+        android:layout_marginTop="8dp" android:visibility="gone" />
+    <TextView android:id="@+id/status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:paddingVertical="8dp" android:textStyle="bold" />
+    <EditText android:id="@+id/etDate" android:hint="Data (zz.ll.aaaa)" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <EditText android:id="@+id/etDoc" android:hint="Document (tip / nr.)" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <EditText android:id="@+id/etPartner" android:hint="Partener / Explicație" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <Spinner android:id="@+id/spCategory" android:layout_width="match_parent" android:layout_height="48dp" />
+    <EditText android:id="@+id/etAmount" android:hint="Sumă (RON)" android:inputType="numberDecimal" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <RadioGroup android:id="@+id/rgFlow" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <RadioButton android:id="@+id/rbPlata" android:text="Plată" android:checked="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        <RadioButton android:id="@+id/rbIncasare" android:text="Încasare" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+    </RadioGroup>
+    <RadioGroup android:id="@+id/rgMethod" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <RadioButton android:id="@+id/rbNumerar" android:text="Numerar" android:checked="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        <RadioButton android:id="@+id/rbBanca" android:text="Bancă / card" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+    </RadioGroup>
+    <CheckBox android:id="@+id/cbPersonal" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Plătit din banii mei personali (card personal sau cash) – adaugă și aportul titularului" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnSend"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:enabled="false" android:text="Trimite în Google Sheets" />
+    <TextView android:id="@+id/tvConn" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="24dp" android:gravity="center" android:textSize="13sp" />
+</LinearLayout>
+</ScrollView>
