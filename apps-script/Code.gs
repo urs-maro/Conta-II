@@ -7,7 +7,7 @@
  */
 const SHEET = 'Registru';
 const FIRST_ROW = 11;   // primul rând cu înregistrări
-const VERSION = 'v10-linii';
+const VERSION = 'v11-iphone';
 
 /**
  * Formulele se scriu cu ',' intre argumente; in foile cu format romanesc (si altele cu virgula zecimala)
@@ -22,7 +22,13 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const p = JSON.parse(e.postData.contents);
+    let p = JSON.parse(e.postData.contents);
+    if (p.mode === 'citeste') return out(citesteBon_(String(p.text || '')));
+    if (p.mode === 'salveaza') {
+      const conv = dinScurtatura_(p);
+      if (conv.error) return out({ ok: false, error: conv.error });
+      p = conv;
+    }
     if (String(p.cif || '') !== '55557417') return out({ ok: false, error: 'CUI lipsă' });
     if (!/^[FGHI]$/.test(p.column)) return out({ ok: false, error: 'coloană invalidă' });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) return out({ ok: false, error: 'dată invalidă' });
@@ -43,6 +49,194 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* =====================================================================
+ * SCURTĂTURA iPHONE
+ * 1) {mode:'citeste', text}  → câmpuri propuse (nu scrie nimic în tabel)
+ * 2) {mode:'salveaza', cif, data:'zz.ll.aaaa', document, partener, categorie,
+ *     suma:'123,45', tip:'Plată'|'Încasare', metoda:'Card firmă'|'Cash firmă'|'Banii mei personali'}
+ * ===================================================================== */
+const CATEGORII = ['Încasare servicii IT', 'Taxe și impozite', 'Contabilitate', 'Comisioane bancare',
+  'Abonamente software', 'Echipamente', 'Utilități', 'Combustibil', 'Auto (întreținere, asigurări, taxe)',
+  'Aport / retragere titular', 'Altele'];
+
+function dinScurtatura_(p) {
+  const m = String(p.data || '').trim().match(/^(\d{1,2})\s*[.\/-]\s*(\d{1,2})\s*[.\/-]\s*(\d{4})$/);
+  if (!m) return { error: 'dată invalidă (scrie zz.ll.aaaa)' };
+  const iso = m[3] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
+  const suma = Number(String(p.suma || '').replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  if (!(suma > 0)) return { error: 'sumă invalidă' };
+  const incasare = /^înc|^inc/i.test(String(p.tip || ''));
+  const metoda = String(p.metoda || '');
+  const personal = !incasare && /personal/i.test(metoda);
+  const banca = /card|banc/i.test(metoda) && !personal;
+  const column = incasare ? (banca ? 'F' : 'G') : (banca ? 'H' : 'I');
+  const cat = CATEGORII.indexOf(p.categorie) >= 0 ? p.categorie : 'Altele';
+  return { cif: String(p.cif || ''), date: iso, document: String(p.document || ''), partner: String(p.partener || ''),
+           category: cat, amount: suma, column: column, aport: personal };
+}
+
+function contineCuiPropriu_(text) {
+  const re = /(?<![0-9])[5S][\s.\-]?[5S][\s.\-]?[5S][\s.\-]?[5S][\s.\-]?7[\s.\-]?4[\s.\-]?[1IL|][\s.\-]?7(?![0-9])/;
+  return re.test(String(text).toUpperCase());
+}
+
+function sumeInRand_(r) {
+  const re = /(?<![\d.,%])(\d{1,3}(?:[ .]\d{3})+|\d+)\s?[.,]\s?(\d{2})(?![\d%])(?!\s*%)/g;
+  const out = []; let m;
+  while ((m = re.exec(r)) !== null) out.push(Number(m[1].replace(/[ .]/g, '') + '.' + m[2]));
+  return out;
+}
+
+function esteRandTaxe_(up) {
+  return /TVA|TAXE|%|SUBTOTAL|\bREST\b/.test(up);
+}
+
+function suma_(rows) {
+  const chei = ['TOTAL DE PLATA', 'TOTAL DE PLATĂ', 'TOTAL PLATA', 'TOTAL GENERAL', 'TOTAL LEI', 'TOTAL'];
+  for (const k of chei) {
+    for (let i = 0; i < rows.length; i++) {
+      const up = rows[i].toUpperCase();
+      if (up.indexOf(k) < 0 || esteRandTaxe_(up)) continue;
+      const vecini = [rows[i], rows[i + 1], rows[i - 1]].filter(x => x !== undefined && !esteRandTaxe_(String(x).toUpperCase()));
+      for (const v of vecini) { const a = sumeInRand_(v); if (a.length) return Math.max.apply(null, a); }
+    }
+  }
+  // rezervă: suma care se repetă cel mai des (apare la total, card, plată), apoi cea mai mare
+  const toate = []; rows.forEach(r => { if (!esteRandTaxe_(r.toUpperCase())) toate.push.apply(toate, sumeInRand_(r)); });
+  if (!toate.length) return null;
+  const n = {}; toate.forEach(v => { n[v] = (n[v] || 0) + 1; });
+  return Number(Object.keys(n).sort((a, b) => (n[b] - n[a]) || (b - a))[0]);
+}
+
+function data_(text) {
+  const t = text.replace(/(\d)[Oo](?=\d)/g, '$10');
+  const gasite = {};
+  const add = (y, mo, d) => {
+    if (y < 2015 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return;
+    const k = y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+    gasite[k] = (gasite[k] || 0) + 1;
+  };
+  const S = '\\s*[./\\-]\\s*';
+  let m;
+  const r1 = new RegExp('(?<!\\d)(\\d{1,2})' + S + '(\\d{1,2})' + S + '(\\d{4})(?!\\d)', 'g');
+  while ((m = r1.exec(t)) !== null) add(+m[3], +m[2], +m[1]);
+  const r2 = new RegExp('(?<!\\d)(\\d{4})' + S + '(\\d{1,2})' + S + '(\\d{1,2})(?!\\d)', 'g');
+  while ((m = r2.exec(t)) !== null) add(+m[1], +m[2], +m[3]);
+  const chei = Object.keys(gasite);
+  if (!chei.length) return null;
+  return chei.sort((a, b) => gasite[b] - gasite[a])[0];
+}
+
+function document_(text, factura) {
+  const rows = text.split(/\r?\n/).map(r => r.trim()).filter(Boolean);
+  if (factura) {
+    for (let i = 0; i < Math.min(rows.length, 8); i++) {
+      let h = rows[i].match(/^Factura(?:\s+fiscal[aă])?\s*(?:seria\s*)?([A-Z]{0,6}\s?\d{3,})?$/i);
+      if (!h) continue;
+      if (h[1]) return 'Factura ' + h[1].replace(/\s+/g, '');
+      const urm = (rows[i + 1] || '').match(/^([A-Z]{0,6}\s?\d{3,})$/i);
+      if (urm) return 'Factura ' + urm[1].replace(/\s+/g, '');
+    }
+  }
+  let m = text.match(/factur[aă](?:\s+fiscal[aă])?.{0,40}?(?:seria\s*([A-Z]{1,6})\s*)?(?:nr\.?|num[aă]r)\s*[:.]?\s*([A-Z]{0,6}\s?\d+)/i);
+  if (factura && m) return 'Factura ' + [m[1], m[2]].filter(Boolean).join(' ');
+  m = text.match(/^\s*Factura\s*\n?\s*([A-Z]{0,6}\s?\d{3,})/im) || text.match(/Factura\s+([A-Z]{0,6}\s?\d{5,})/i);
+  if (factura && m) return 'Factura ' + m[1].trim();
+  const bon = [/(?:nr\.?\s*bon|num[aă]r\s*bon|bon\s*(?:fiscal)?\s*nr\.?)\s*[:.]?\s*(\d+)/i, /\bBF\s*[:.]?\s*(\d+)/i,
+    /num[aă]r\s*tranzac[tț]ie\s*[:.]?\s*([\d\/\-]+)/i, /Achitat cu bon fiscal nr\.?\/data:?\s*(\d+)/i];
+  for (const re of bon) { m = text.match(re); if (m) return 'Bon fiscal ' + m[1]; }
+  return factura ? 'Factura' : 'Bon fiscal';
+}
+
+function propriu_(s) { const u = s.toUpperCase(); return u.indexOf('CRETU') >= 0 || u.indexOf('CREȚU') >= 0 || u.indexOf('CREŢU') >= 0 || contineCuiPropriu_(u); }
+
+function curataFirma_(s) {
+  return s.trim().replace(/^S\.?\s?C\.?\s+/i, '').replace(/\bS\.?\s?R\.?\s?L\.?$/i, 'SRL').replace(/\bS\.\s?A\.?$/i, 'SA').replace(/\s+/g, ' ');
+}
+
+function partener_(rows, incasare) {
+  const firma = /(?<![A-Z])(S\.?\s?R\.?\s?L\.?|S\.?\s?A\.?|PFA|I\.?\s?I\.?|SRL-D|SOFTWARE|MARKETING)(?![A-Z])/i;
+  if (incasare) {
+    const i = rows.findIndex(r => /cump[aă]r[aă]tor|client|beneficiar/i.test(r));
+    if (i >= 0) { const c = rows.slice(i, i + 4).find(r => firma.test(r) && !propriu_(r)); if (c) return curataFirma_(c.replace(/^.*?:/, '')); }
+  }
+  // pe facturi: rândul de după „Furnizor”
+  const f = rows.findIndex(r => /^\s*furnizor/i.test(r));
+  if (f >= 0) {
+    const dupa = rows[f].replace(/^\s*furnizor\s*:?/i, '').trim() || rows[f + 1] || '';
+    const nume = dupa.split(/\s{2,}|Client:/)[0];
+    if (nume && !propriu_(nume)) return curataFirma_(nume);
+  }
+  const c = rows.slice(0, 8).find(r => firma.test(r) && !propriu_(r)) || rows.find(r => (r.match(/[A-Za-zĂÂÎȘȚăâîșț]/g) || []).length >= 4 && !propriu_(r)) || '';
+  return curataFirma_(c);
+}
+
+function produs_(rows) {
+  const stop = /^\s*(TOTAL|SUBTOTAL|TVA|CARTE|CARD|NUMERAR|REST)/i;
+  const marker = rows.findIndex(r => /BON FISCAL|NUMAR TRANZ|NR\.? BON|Denumire produs/i.test(r));
+  for (const r of rows.slice(marker + 1)) {
+    if (stop.test(r)) break;
+    if (/\d{1,4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{2,4}/.test(r)) continue;
+    const nume = r.replace(/^[*#\s\d]+/, '').replace(/\b\d+([.,]\d+)?\s*(L|KG|BUC)?\s*X\s*/i, '')
+      .replace(/(\d{1,3}(?:[ .]\d{3})+|\d+)\s?[.,]\s?\d{2,4}/g, '').replace(/\s+[A-E]$/, '').replace(/\b(l|buc|kg)\b/gi, '')
+      .replace(/\s+/g, ' ').trim();
+    if (/^(U\.?\s?M\.?|Cant\.?|Pret|Valoare|TVA|\(?RON|Nr\.?|Total|Subtotal)\b/i.test(nume)) continue;
+    if ((nume.match(/[A-Za-z]/g) || []).length >= 4 && !/NUMAR|POS|CASA|CIF|COD|Pret|Valoare/i.test(nume)) {
+      return nume.toLowerCase().replace(/^\w/, c => c.toUpperCase());
+    }
+  }
+  return null;
+}
+
+function categorie_(text, incasare) {
+  if (incasare) return 'Încasare servicii IT';
+  const up = text.split(/\r?\n/)
+    .filter(r => !/e-Factura generata|site-ul ANAF|Emis cu Oblio|www\.oblio\.eu|Index (incarcare|descarcare)|transmitere in SPV/i.test(r))
+    .join('\n').toUpperCase();
+  const any = (...k) => k.some(x => up.indexOf(x) >= 0);
+  const word = (...k) => k.some(x => new RegExp('(?<![A-ZĂÂÎȘȚ])' + x + '(?![A-ZĂÂÎȘȚ])').test(up));
+  if (any('MOTORINA', 'MOTORINĂ', 'BENZINA', 'BENZINĂ', 'CARBURANT', 'COMBUSTIBIL', 'ADBLUE') || word('DIESEL', 'GPL')) return 'Combustibil';
+  if (any('SERVICE AUTO', 'AUTOSERVICE', 'VULCANIZARE', 'ANVELOP', 'PIESE AUTO', 'ULEI MOTOR', 'FILTRU ULEI', 'INSPECTIA TEHNICA',
+    'CASCO', 'ROVINIET', 'CNAIR', 'TAXA DE POD', 'PARCARE', 'PARKING', 'SPALATORIE', 'SPĂLĂTORIE', 'CAR WASH') || word('RCA', 'ITP')) return CATEGORII[8];
+  if (any('ANAF', 'IMPOZIT', 'TREZORERIE') || word('CAS', 'CASS', 'TAXA')) return 'Taxe și impozite';
+  if (any('CONTABIL')) return 'Contabilitate';
+  if (any('COMISION')) return 'Comisioane bancare';
+  if (any('ABONAMENT', 'SUBSCRIPTION', 'LICENTA', 'LICENȚĂ', 'SOFTWARE', 'CLOUD', 'OBLIO', 'NELIMITAT')) return 'Abonamente software';
+  if (any('ENEL', 'E.ON', 'ELECTRICA', 'ENGIE', 'TELEKOM', 'VODAFONE', 'APA NOVA') || word('DIGI', 'RCS', 'ORANGE', 'INTERNET')) return 'Utilități';
+  if (any('LAPTOP', 'MONITOR', 'CALCULATOR', 'IMPRIMANT', 'TELEFON', 'TASTATUR', 'MOUSE', 'EMAG', 'ALTEX', 'FLANCO', 'DANTE INTERNATIONAL')) return 'Echipamente';
+  return 'Altele';
+}
+
+/** Analiza textului unui bon/factură (port al ReceiptParser din aplicația Android, fără poziții). */
+function citesteBon_(text) {
+  if (!contineCuiPropriu_(text)) return { ok: false, error: 'CUI 55557417 nu apare pe document' };
+  const rows = text.split(/\r?\n/).map(r => r.trim()).filter(Boolean);
+  const up = text.toUpperCase();
+  const factura = up.indexOf('FACTUR') >= 0;
+  const cif = up.search(/(?<![0-9])[5S][\s.\-]?[5S][\s.\-]?[5S][\s.\-]?[5S][\s.\-]?7[\s.\-]?4[\s.\-]?[1IL|][\s.\-]?7(?![0-9])/);
+  const cump = up.search(/CUMP[AĂ]R[AĂ]TOR|CLIENT|BENEFICIAR/);
+  const incasare = cif >= 0 && cump >= 0 && cif < cump && /FURNIZOR|PRESTATOR|EMITENT/.test(up.substring(0, cif));
+  const iso = data_(text);
+  const sum = suma_(rows);
+  const parten = partener_(rows, incasare);
+  const prod = factura ? null : produs_(rows);
+  const deFactura = factura ? produs_(rows) : null;
+  const card = /\bCARD\b|CARTE CREDIT|CARTE DEBIT|VISA|MASTERCARD|MAESTRO|CONTACTLESS|APPLE PAY|ORDIN DE PLAT/.test(up) || (factura && up.indexOf('NUMERAR') < 0);
+  const fmtRo = v => v == null ? '' : v.toFixed(2).replace('.', ',');
+  return {
+    ok: true,
+    data: iso ? iso.split('-').reverse().join('.') : '',
+    document: document_(text, factura),
+    partener: [parten, prod || deFactura].filter(Boolean).join(' - '),
+    categorie: categorie_(text, incasare),
+    suma: fmtRo(sum),
+    tip: incasare ? 'Încasare' : 'Plată',
+    metoda: card ? 'Card firmă' : 'Cash firmă',
+    categorii: CATEGORII,
+    version: VERSION,
+  };
 }
 
 /** Serial de zi Google Sheets pentru o dată aaaa-ll-zz (fără oră => fără fus orar). */
@@ -103,7 +297,7 @@ function adaugaRanduri(items) {
   });
 }
 
-/** Deschide linkul /exec în browser: dacă vezi "v10-linii", rulează scriptul corect. */
+/** Deschide linkul /exec în browser: dacă vezi "v11-iphone", rulează scriptul corect. */
 function doGet() {
   return out({ ok: true, version: VERSION });
 }

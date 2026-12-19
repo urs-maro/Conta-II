@@ -65,3 +65,7 @@ Principii urmate:
 2. Deploy → New deployment → Web app (Execute as: Me, Access: Anyone). Linkul `/exec` îl pui în aplicație la ⚙️ Setări.
 3. La modificări ulterioare: Deploy → Manage deployments → ✏️ → New version (linkul rămâne același).
 4. O singură dată: rulezi `instaleazaPdfLunar` și, opțional, `instaleazaOblio` (cu `OBLIO_EMAIL`, `OBLIO_SECRET` în Script Properties).
+
+## iPhone
+
+Pe iPhone se folosește o scurtătură (Shortcuts) care trimite textul bonului la același script: vezi [docs/iphone-scurtatura.md](docs/iphone-scurtatura.md).
